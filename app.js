@@ -4,10 +4,12 @@ const WORK_KEY="hwigiHeadWorksV2", MAIN_KEY="hwigiHeadMainV2", GUEST_KEY="archiv
 const PASS="hwigi", periods=["2006 - 2012","2013 - 2018","2019 - 2021","2022 - 2024","2025~"];
 let works=JSON.parse(localStorage.getItem(WORK_KEY)||"null")||DEFAULT_WORKS;
 works=works.map(w=>{while(w.length<7)w.push("");return w});
-let mainSaved=JSON.parse(localStorage.getItem(MAIN_KEY)||"{}"), editing=false, selectedCard=null, coverData="";
+let mainSaved=JSON.parse(localStorage.getItem(MAIN_KEY)||"{}"), editing=false, selectedCard=null, coverData="", cloudReady=false;
+let guests=JSON.parse(localStorage.getItem(GUEST_KEY)||"[]");
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function saveWorks(){localStorage.setItem(WORK_KEY,JSON.stringify(works))}
+async function saveMainCloud(){await window.hwigiCloud.write("main",{works,mainSaved,guests:JSON.parse(localStorage.getItem(GUEST_KEY)||"[]")});}
 function renderCards(){
  const cards=$("#cards"),active=window.activePeriod||"ALL";
  cards.innerHTML=works.filter(w=>active==="ALL"||w[6]===active).map((w,i)=>`<a class="card" data-work-index="${works.indexOf(w)}" href="detail.html?title=${encodeURIComponent(w[0])}" style="animation-delay:${i*25}ms">${w[5]?`<img class="card-cover" src="${w[5]}" alt="">`:""}<span class="card-year">${esc(w[6]||"시기 미설정")}</span><b class="card-title">${esc(w[0])}</b></a>`).join("");
@@ -38,9 +40,9 @@ function loadGuests(){
  const entries=JSON.parse(localStorage.getItem(GUEST_KEY)||"[]");
  $("#entries").innerHTML=entries.map((e,i)=>`<div class="entry"><b>${esc(e.n)}</b><p>${esc(e.m)}</p><button class="guest-delete" data-i="${i}" aria-label="delete">×</button></div>`).join("")||"첫 방명록을 남겨줘! ☆";
  $$(".guest-delete").forEach(b=>b.style.display=editing?"inline-block":"none");
- $$(".guest-delete").forEach(b=>b.onclick=()=>{let a=JSON.parse(localStorage.getItem(GUEST_KEY)||"[]");a.splice(+b.dataset.i,1);localStorage.setItem(GUEST_KEY,JSON.stringify(a));loadGuests()});
+ $$(".guest-delete").forEach(b=>b.onclick=()=>{let a=JSON.parse(localStorage.getItem(GUEST_KEY)||"[]");a.splice(+b.dataset.i,1);localStorage.setItem(GUEST_KEY,JSON.stringify(a));loadGuests();saveMainCloud().catch(console.error)});
 }
-$("#form").onsubmit=e=>{e.preventDefault();let a=JSON.parse(localStorage.getItem(GUEST_KEY)||"[]");a.unshift({n:$("#name").value||"guest",m:$("#message").value});localStorage.setItem(GUEST_KEY,JSON.stringify(a.slice(0,100)));e.target.reset();loadGuests();toast("방명록이 등록됐어 ☆")};
+$("#form").onsubmit=e=>{e.preventDefault();let a=JSON.parse(localStorage.getItem(GUEST_KEY)||"[]");a.unshift({n:$("#name").value||"guest",m:$("#message").value});localStorage.setItem(GUEST_KEY,JSON.stringify(a.slice(0,100)));e.target.reset();loadGuests();saveMainCloud().catch(console.error);toast("방명록이 등록됐어 ☆")};
 let visits=Number(localStorage.getItem("hwiVisits")||0)+1;localStorage.setItem("hwiVisits",visits);$("#counter").textContent=String(visits).padStart(6,"0");
 
 /* Persist every editable text fragment and arbitrary inserted images */
@@ -64,12 +66,12 @@ function startMainEdit(){
  const bar=document.createElement('div');bar.id='inlineEditorBar';bar.className='inline-editor-bar';
  bar.innerHTML=`<b>HWIGI EDIT</b><button id="addWork">＋ 작품</button><input id="workTitle" placeholder="작품 카드 선택" aria-label="작품 제목"><select id="workPeriod" aria-label="감상 시기"><option value="">시기 미설정</option>${periods.map(p=>`<option>${p}</option>`).join('')}</select><button id="applyWork">적용</button><button id="coverWork">카드 사진 변경</button><button id="removeCoverWork">카드 사진 삭제</button><button id="profilePhoto">웹링 사진 변경</button><button id="removeProfilePhoto">웹링 사진 삭제</button><button id="deleteWork">작품 삭제</button><span class="editor-spacer"></span><button id="saveMain">저장</button><button id="finishMain" class="primary">수정 마치기</button>`;
  document.body.append(bar);
- $('#addWork').onclick=()=>{const title=prompt('작품 제목');if(!title)return;const rec=[title,new Date().getFullYear(),'','','','',''];works.push(rec);saveWorks();renderCards();toast('작품을 추가했어. 카드를 눌러 정보를 수정해줘')};
+ $('#addWork').onclick=()=>{const title=prompt('작품 제목');if(!title)return;const rec=[title,new Date().getFullYear(),'','','','',''];works.push(rec);saveWorks();renderCards();saveMainCloud().catch(console.error);toast('작품을 추가했어. 카드를 눌러 정보를 수정해줘')};
  $('#applyWork').onclick=applySelectedWork;$('#deleteWork').onclick=deleteSelectedWork;
- $('#removeCoverWork').onclick=()=>{if(!selectedCard){toast('먼저 작품 카드를 선택해줘');return}if(!selectedCard[5]){toast('이 작품 카드에는 사진이 없어');return}selectedCard[5]='';saveWorks();renderCards();toast('작품 카드 사진을 삭제했어')};
- $('#removeProfilePhoto').onclick=()=>{if(!mainSaved.profileImage){toast('등록된 웹링 사진이 없어');return}mainSaved.profileImage='';const slot=$('#webringProfile');if(slot)slot.innerHTML='';localStorage.setItem(MAIN_KEY,JSON.stringify(mainSaved));toast('웹링 사진을 삭제했어')};
- $('#coverWork').onclick=()=>{if(!selectedCard){toast('먼저 작품 카드를 선택해줘');return}const f=document.createElement('input');f.type='file';f.accept='image/*';f.onchange=()=>readFile(f.files[0],src=>{selectedCard[5]=src;saveWorks();renderCards();toast('작품 카드 이미지 변경 완료')});f.click()};
- $('#profilePhoto').onclick=()=>{const f=document.createElement('input');f.type='file';f.accept='image/*';f.onchange=()=>readFile(f.files[0],src=>{const slot=$('#webringProfile');slot.innerHTML=`<img class="ring-profile-image" src="${src}" alt="">`;mainSaved.profileImage=src;localStorage.setItem(MAIN_KEY,JSON.stringify(mainSaved));toast('웹링 프로필 사진 변경 완료')});f.click()};
+ $('#removeCoverWork').onclick=()=>{if(!selectedCard){toast('먼저 작품 카드를 선택해줘');return}if(!selectedCard[5]){toast('이 작품 카드에는 사진이 없어');return}selectedCard[5]='';saveWorks();renderCards();saveMainCloud().catch(console.error);toast('작품 카드 사진을 삭제했어')};
+ $('#removeProfilePhoto').onclick=()=>{if(!mainSaved.profileImage){toast('등록된 웹링 사진이 없어');return}mainSaved.profileImage='';const slot=$('#webringProfile');if(slot)slot.innerHTML='';localStorage.setItem(MAIN_KEY,JSON.stringify(mainSaved));saveMainCloud().catch(console.error);toast('웹링 사진을 삭제했어')};
+ $('#coverWork').onclick=()=>{if(!selectedCard){toast('먼저 작품 카드를 선택해줘');return}const f=document.createElement('input');f.type='file';f.accept='image/*';f.onchange=()=>readFile(f.files[0],src=>{selectedCard[5]=src;saveWorks();renderCards();saveMainCloud().catch(console.error);toast('작품 카드 이미지 변경 완료')});f.click()};
+ $('#profilePhoto').onclick=()=>{const f=document.createElement('input');f.type='file';f.accept='image/*';f.onchange=()=>readFile(f.files[0],src=>{const slot=$('#webringProfile');slot.innerHTML=`<img class="ring-profile-image" src="${src}" alt="">`;mainSaved.profileImage=src;localStorage.setItem(MAIN_KEY,JSON.stringify(mainSaved));saveMainCloud().catch(console.error);toast('웹링 프로필 사진 변경 완료')});f.click()};
  $('#saveMain').onclick=saveMain;
  $('#finishMain').onclick=()=>{try{saveMain()}catch(err){console.error(err);toast('저장하지 못한 내용이 있을 수 있어')}finally{editing=false;document.body.classList.remove('editing-main');$('#inlineEditorBar')?.remove();$('#selectionTools')?.remove();$$('[contenteditable="true"]').forEach(el=>el.contentEditable='false');loadGuests();resetIdle()}};
  $('#cards').onclick=e=>{const c=e.target.closest('.card');if(!editing||!c)return;e.preventDefault();$$('.card').forEach(x=>x.classList.remove('selected-for-edit'));c.classList.add('selected-for-edit');selectedCard=works[Number(c.dataset.workIndex)];$('#workTitle').value=selectedCard?.[0]||'';$('#workPeriod').value=selectedCard?.[6]||''};
@@ -86,16 +88,28 @@ function setupSelectionTools(){
   const r=sel.getRangeAt(0).getBoundingClientRect();tools.style.left=Math.max(8,Math.min(innerWidth-tools.offsetWidth-8,r.left+r.width/2-tools.offsetWidth/2))+'px';tools.style.top=Math.max(8,r.top+scrollY-48)+'px';tools.style.display='flex';
  });
 }
-function applySelectedWork(){if(!selectedCard){toast("먼저 작품 카드를 선택해줘");return}selectedCard[0]=$("#workTitle").value.trim()||selectedCard[0];selectedCard[6]=$("#workPeriod").value;saveWorks();renderCards();toast("작품 정보 수정됨")}
-function deleteSelectedWork(){if(!selectedCard){toast("먼저 작품 카드를 선택해줘");return}if(!confirm(selectedCard[0]+" 작품을 삭제할까?"))return;works=works.filter(w=>w!==selectedCard);selectedCard=null;saveWorks();renderCards()}
+function applySelectedWork(){if(!selectedCard){toast("먼저 작품 카드를 선택해줘");return}selectedCard[0]=$("#workTitle").value.trim()||selectedCard[0];selectedCard[6]=$("#workPeriod").value;saveWorks();renderCards();saveMainCloud().catch(console.error);toast("작품 정보 수정됨")}
+function deleteSelectedWork(){if(!selectedCard){toast("먼저 작품 카드를 선택해줘");return}if(!confirm(selectedCard[0]+" 작품을 삭제할까?"))return;works=works.filter(w=>w!==selectedCard);selectedCard=null;saveWorks();renderCards();saveMainCloud().catch(console.error)}
 function saveMain(){
  const texts={};$$("[data-edit-id]").forEach(el=>texts[el.dataset.editId]=el.innerHTML);
  mainSaved.texts=texts;
- localStorage.setItem(MAIN_KEY,JSON.stringify(mainSaved));saveWorks();toast("메인 페이지 수정 내용 저장 완료")
+ localStorage.setItem(MAIN_KEY,JSON.stringify(mainSaved));saveWorks();saveMainCloud().then(()=>toast("메인 페이지 수정 내용이 모든 기기에 저장됐어 ☆")).catch(err=>{console.error(err);toast("클라우드 저장 실패. Supabase 권한 설정을 확인해줘")})
 }
-function askPassword(){if(prompt("비밀번호를 입력해줘")===PASS)startMainEdit()}
+async function askPassword(){
+ if(!cloudReady){toast("클라우드 연결을 준비 중이야. 잠시만 기다려줘");return}
+ const email=prompt("관리자 이메일을 입력해줘");if(!email)return;
+ const password=prompt("관리자 비밀번호를 입력해줘");if(!password)return;
+ try{await window.hwigiCloud.login(email,password);startMainEdit()}catch(err){console.error(err);toast("로그인 실패: 이메일과 비밀번호를 확인해줘")}
+}
 document.addEventListener("keydown",e=>{if(e.ctrlKey&&e.shiftKey&&e.key.toLowerCase()==="o"){e.preventDefault();askPassword()}});
 loadGuests();renderCards();setupSelectionTools();
+(async()=>{
+ try{
+  const cloud=await window.hwigiCloud.read("main");
+  if(cloud){if(Array.isArray(cloud.works))works=cloud.works.map(w=>{while(w.length<7)w.push("");return w});if(cloud.mainSaved)mainSaved=cloud.mainSaved;if(Array.isArray(cloud.guests))localStorage.setItem(GUEST_KEY,JSON.stringify(cloud.guests));localStorage.setItem(WORK_KEY,JSON.stringify(works));localStorage.setItem(MAIN_KEY,JSON.stringify(mainSaved));applySavedMain();loadGuests();renderCards();}else{await saveMainCloud()}
+ }catch(err){console.error("Cloud load failed",err);toast("클라우드 내용을 불러오지 못했어")}
+ cloudReady=true;
+})();
 
 /* Idle cloud drift: only on the public main page */
 let idleTimer,cloudLevel=0;const cloud=document.createElement("div");cloud.id="idleClouds";cloud.innerHTML='<div class="cloud-bank"></div><div class="cloud-bank second"></div>';document.body.append(cloud);
